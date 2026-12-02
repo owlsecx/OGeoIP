@@ -1,60 +1,186 @@
-# 🦉 OGeoIP
+<h1 align="center">🦉 OGeoIP</h1>
+
+<p align="center"><b>IP Geolocation · Offline MaxMind Engine</b><br/>
+MMDB Reader · Scope · Reserved Ranges · rDNS · ASN / BGP</p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/Platform-Linux-0a0c10?style=flat-square"/>
-  <img src="https://img.shields.io/badge/Category-Recon%20/%20OSINT-blue?style=flat-square"/>
-  <img src="https://img.shields.io/badge/License-GPL--3.0-blue?style=flat-square"/>
-  <img src="https://img.shields.io/badge/Part%20of-OwlSec%20Toolkit-7b5ea7?style=flat-square"/>
-  <img src="https://img.shields.io/badge/Version-1.0-cyan?style=flat-square"/>
+  <img src="https://img.shields.io/badge/Platform-Linux-0a0a0a?style=flat-square&labelColor=b30000"/>
+  <img src="https://img.shields.io/badge/Category-ORecon-0a0a0a?style=flat-square&labelColor=b30000"/>
+  <img src="https://img.shields.io/badge/License-GPL--3.0-0a0a0a?style=flat-square&labelColor=b30000"/>
+  <img src="https://img.shields.io/badge/Go-1.22%2B-0a0a0a?style=flat-square&labelColor=b30000"/>
+  <img src="https://img.shields.io/badge/OwlSec-Toolkit-0a0a0a?style=flat-square&labelColor=b30000"/>
+  <img src="https://img.shields.io/badge/Version-1.0-0a0a0a?style=flat-square&labelColor=b30000"/>
 </p>
 
-> **OGeoIP** — Offline IP geolocation (MaxMind MMDB engine) · scope · rDNS · ASN/BGP ║
+<p align="center">
+  <a href="https://github.com/owlsecx/OGeoIP/releases/tag/v1.0"><b>⬇️ Download v1.0</b></a> ·
+  <a href="https://owlsec.org"><b>owlsec.org</b></a>
+</p>
 
 ---
 
-> ⚠️ **AUTHORISED USE ONLY** — Use only on systems you own or have explicit written permission to test. Unauthorised use is illegal.
+> ⚠️ **AUTHORISED USE ONLY** — Use for lookups you are authorised to perform.
+> Unauthorised use is illegal.
 
 ---
 
 ## 📌 Overview
 
-OGeoIP — Offline IP geolocation (MaxMind MMDB engine) · scope · rDNS · ASN/BGP. IP Geolocation · rDNS · ASN (offline MaxMind engine) Geolocates IP addresses fully offline by reading a MaxMind GeoLite2/GeoIP2 .mmdb database directly: a from-scratch MMDB reader (binary search tree + data-section decoder, record sizes 24/28/32, IPv4-in-IPv6 handling) with no third-party libraries and no HTTP geolocation API. Adds scope/reserved classification (RFC 1918/6598/5737/…), forward & reverse DNS, and ASN / BGP-prefix lookups via the Team Cymru DNS service.
+> 🔓 **OGeoIP is fully open source.** The complete source code is published in
+> this repository under the GNU GPL-3.0. Nothing is hidden: read it, build it, audit it.
+
+OGeoIP is an offline IP-geolocation tool written in Go. It reads a MaxMind
+GeoLite2-City `.mmdb` database with its **own MMDB reader** — no API, no account, no
+rate limit — to resolve an IP (or hostname) to country, city, coordinates and more
+in the language you choose. It also classifies an address's scope (public, private,
+loopback, reserved and other special ranges) and, when you ask, resolves its ASN and
+BGP prefix via Team Cymru's DNS service. It handles single lookups, bulk lists and a
+JSON mode for pipelines, all from an interactive menu or the command line.
+
+---
+
+## 💭 Why I built this
+
+Every geolocation lookup I reached for wanted an API key, a network round-trip and a
+rate limit — for data that already fits in a file on disk. MaxMind ships the database;
+I just wanted to read it directly. So I wrote my own MMDB reader: point it at a
+`GeoLite2-City.mmdb` and it resolves an IP offline, instantly, as many times as I
+like — plus the scope classification and ASN lookup I always end up needing next.
+That is OGeoIP.
+
+— Khaled.s.Haddad
 
 ---
 
 ## ✨ Features
 
-- Offline MaxMind MMDB reader (no third-party geo API)
-- IPv4/IPv6 lookup with language selection and bulk mode
-- Scope classification (private/reserved/global) plus rDNS helpers
-- ASN/BGP-oriented fields when present in the database
-- Database info introspection and self-test
-- JSON output for scripting and enrichment pipelines
+- **Own MMDB reader** — reads MaxMind GeoLite2-City `.mmdb` directly, offline, with
+  no API, account or rate limit
+- **Geolocation** — country, city, subdivisions, coordinates and metadata, in your
+  preferred language (en, de, es, fr, ja, pt-BR, ru, zh-CN when present)
+- **Scope classification** — public, private, loopback, link-local, CGNAT, documentation
+  and other reserved IPv4 / IPv6 ranges
+- **ASN / BGP** — optional ASN and BGP-prefix resolution via Team Cymru DNS
+- **Hostname resolution** — geolocate a hostname by resolving it to an IP first
+- **Bulk mode** — many IPs at once, one table row each
+- **Flexible database discovery** — `--db`, `$OGEOIP_DB`, the working directory, next
+  to the binary, and the usual system GeoIP paths
+- **JSON output** for pipelines, plus a coloured interactive report
+- **Interactive menu** with an in-app help page, a demo and a self-test
+- Standard library only — no third-party modules, a single static binary
 
 ---
 
 ## ⚙️ Requirements
 
 - **Linux**
-- **Go 1.21+** (stdlib only; `CGO_ENABLED=0`)
+- From source: Go 1.22 or newer (standard library only)
+- A MaxMind **GeoLite2-City.mmdb** database for geolocation (free from MaxMind);
+  scope classification works without it
+- Network only for the optional `--asn` lookup (Team Cymru DNS)
+
+---
+
+## 📥 Install / Download
+
+**Prebuilt Linux x86-64 binary** — download `OGeoIP` from the
+[v1.0 release](https://github.com/owlsecx/OGeoIP/releases/tag/v1.0):
+
+```bash
+chmod +x OGeoIP
+./OGeoIP
+```
+
+**From source:**
+
+```bash
+git clone https://github.com/owlsecx/OGeoIP.git
+cd OGeoIP
+go build -o OGeoIP .
+./OGeoIP
+# or install it into your Go bin directory:
+go install github.com/owlsecx/OGeoIP@latest
+```
+
+Point OGeoIP at a database with `--db /path/to/GeoLite2-City.mmdb` or the
+`$OGEOIP_DB` environment variable.
 
 ---
 
 ## 🚀 Usage
 
+Run `OGeoIP` with no arguments for the interactive menu, or drive it from the
+command line (geolocation is offline; `--asn` needs DNS):
+
 ```bash
-go build -ldflags="-s -w" -o OGeoIP OGeoIP.go
-./OGeoIP --help
-./OGeoIP --ip 8.8.8.8 --db GeoLite2-City.mmdb
-./OGeoIP --bulk ips.txt --db GeoLite2-City.mmdb --json
-./OGeoIP --dbinfo --db GeoLite2-City.mmdb
+# geolocate an IP
+OGeoIP --ip 8.8.8.8
+
+# geolocate a hostname and resolve its ASN / BGP prefix
+OGeoIP --ip example.com --asn
+
+# place names in German, for an IPv6 address
+OGeoIP --ip 2001:4860:4860::8888 --lang de
+
+# classify an address's scope only
+OGeoIP --classify 100.64.0.1
+
+# bulk lookups as JSON
+OGeoIP --bulk "1.1.1.1,8.8.8.8 9.9.9.9" --json > geo.json
+
+# inspect the loaded database
+OGeoIP --dbinfo
+
+# see it work on synthetic data
+OGeoIP --demo
 ```
+
+Run `OGeoIP --help` for every flag.
+
+---
+
+## 🗂️ Project layout
+
+```
+main.go        command-line entry point, flag handling and JSON/CLI output
+ui.go          terminal colours, banner, prompts and tables
+mmdb.go        MaxMind MMDB reader (metadata, node tree, lookup)
+decoder.go     MMDB data-section decoder
+geo.go         geolocation result extraction and rendering
+scope.go       IP scope and reserved-range classification
+asn.go         ASN / BGP prefix resolution via Team Cymru DNS
+db.go          database discovery across search paths
+tui.go         interactive menu and screens
+help.go        in-app help pages
+selftest.go    decoder self-tests and demo
+```
+
+---
+
+## 🔍 Transparency
+
+OGeoIP is fully open source: the complete code is in this repository, so you can
+read exactly what it does. **No telemetry, no analytics, no licence check-in.**
+Geolocation and scope classification run entirely offline from the local database;
+the only network use is the optional `--asn` lookup to Team Cymru's DNS, which you
+can see in the code. Verify it yourself — read `mmdb.go` and `decoder.go`.
+
+Release signing, GPL compliance and vulnerability reporting:
+[**TRUST.md**](https://github.com/owlsecx/owl-os/blob/main/TRUST.md)
+
+---
+
+## 🤝 Feedback
+
+Found a bug or have an idea? Open an
+[issue](https://github.com/owlsecx/OGeoIP/issues). Pull requests are welcome.
 
 ---
 
 ## 📦 Part of OwlSec Toolkit
 
-This tool is part of the **OwlSec** suite — a collection of 275+ security and privacy tools.
+OGeoIP is part of the **OwlSec Toolkit**: 275+ original security and privacy
+tools, shipped in [Owl OS](https://github.com/owlsecx/owl-os).
 
 🔗 [owlsec.org](https://owlsec.org)
 
@@ -62,8 +188,6 @@ This tool is part of the **OwlSec** suite — a collection of 275+ security and 
 
 ## ©️ License
 
-**GNU General Public License v3.0** — © 2026 Owlsec LLC
+© 2026 Khaled.s.Haddad / Owlsec LLC
 
-This tool is free software: its full source code is published in this repository and you may study, modify and redistribute it under the GPL-3.0.
-
-> Other OwlSec tools are separate, independent programs under their own terms; many remain proprietary.
+Released under the [GNU General Public License v3.0](LICENSE).
