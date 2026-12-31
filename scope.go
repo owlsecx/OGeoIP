@@ -33,8 +33,8 @@ var reservedV4 = []struct {
 	{"198.51.100.0/24", "documentation TEST-NET-2 (RFC 5737)"},
 	{"203.0.113.0/24", "documentation TEST-NET-3 (RFC 5737)"},
 	{"224.0.0.0/4", "multicast (RFC 5771)"},
+	{"255.255.255.255/32", "limited broadcast (RFC 919)"}, // before 240/4, which contains it
 	{"240.0.0.0/4", "reserved for future use (RFC 1112)"},
-	{"255.255.255.255/32", "limited broadcast (RFC 919)"},
 }
 
 var reservedV6 = []struct {
@@ -45,11 +45,18 @@ var reservedV6 = []struct {
 	{"::/128", "unspecified (RFC 4291)"},
 	{"::ffff:0:0/96", "IPv4-mapped (RFC 4291)"},
 	{"64:ff9b::/96", "NAT64 well-known (RFC 6052)"},
+	{"64:ff9b:1::/48", "NAT64 local-use (RFC 8215)"},
 	{"100::/64", "discard-only (RFC 6666)"},
+	{"2001::/32", "Teredo tunnelling (RFC 4380)"},
+	{"2001:2::/48", "benchmarking (RFC 5180)"},
+	{"2001:20::/28", "ORCHIDv2 identifiers (RFC 7343)"},
 	{"2001:db8::/32", "documentation (RFC 3849)"},
 	{"2002::/16", "6to4 (RFC 3056)"},
+	{"3fff::/20", "documentation (RFC 9637)"},
+	{"5f00::/16", "segment routing SIDs (RFC 9602)"},
 	{"fc00::/7", "unique local (RFC 4193)"},
 	{"fe80::/10", "link-local (RFC 4291)"},
+	{"fec0::/10", "site-local, deprecated (RFC 3879)"},
 	{"ff00::/8", "multicast (RFC 4291)"},
 }
 
@@ -74,6 +81,9 @@ func classifyScope(ip net.IP) scopeInfo {
 			}
 			return scopeInfo{Scope: scope, Detail: r.detail, Routable: routable}
 		}
+	}
+	if ip.To4() == nil && ip[0]&0xe0 != 0x20 {
+		return scopeInfo{Scope: "reserved", Detail: "outside global unicast 2000::/3 (RFC 4291)"}
 	}
 	return scopeInfo{Scope: "global", Detail: "global unicast (publicly routable)", Routable: true}
 }

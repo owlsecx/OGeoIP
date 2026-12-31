@@ -79,6 +79,9 @@ func openMMDB(path string) (*mmReader, error) {
 	if r.nodeCount == 0 {
 		return nil, errors.New("metadata missing node_count")
 	}
+	if r.nodeCount > uint(len(buf)) {
+		return nil, errors.New("corrupt MMDB: more nodes than the file can hold")
+	}
 	r.nodeByteSize = r.recordSize * 2 / 8
 	r.searchTreeSize = r.nodeCount * r.nodeByteSize
 	r.dataStart = r.searchTreeSize + dataSeparatorSize
@@ -126,7 +129,11 @@ func (r *mmReader) readNode(node uint, index int) uint {
 // Lookup resolves an IP to its decoded record (or nil if not present).
 func (r *mmReader) Lookup(ip net.IP) (interface{}, int, error) {
 	var addr []byte
-	if v4 := ip.To4(); v4 != nil {
+	if v4 := ip.To4(); v4 != nil && r.ipVersion == 4 {
+		addr = v4 // the tree of an IPv4-only database has just 32 levels
+	} else if r.ipVersion == 4 {
+		return nil, 0, errors.New("this database holds IPv4 addresses only")
+	} else if v4 != nil {
 		// Walk 96 zero bits then the 32 address bits (IPv4-in-IPv6 tree).
 		addr = make([]byte, 16)
 		copy(addr[12:], v4)
@@ -148,8 +155,8 @@ func (r *mmReader) Lookup(ip net.IP) (interface{}, int, error) {
 		prefix++
 	}
 	// For IPv4 report the prefix in IPv4 terms (/24, not /120 of the ::/96 tree).
-	if ip.To4() != nil && prefix >= 96 {
-		prefix -= 96
+	if ip.To4() != nil && bitLen == 128 {
+		prefix = max(0, prefix-96)
 	}
 	if node == r.nodeCount {
 		return nil, prefix, nil // no data

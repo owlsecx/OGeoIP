@@ -20,6 +20,7 @@ type asnInfo struct {
 	Registry string
 	AllocAt  string
 	Name     string
+	offline  bool // from the ASN database, not from BGP
 }
 
 func reverseV4(ip net.IP) string {
@@ -48,6 +49,14 @@ func contextTimeout(d time.Duration) (context.Context, context.CancelFunc) {
 	return context.WithTimeout(context.Background(), d)
 }
 
+var errNoASN = errors.New("No ASN record: the address is not announced in BGP")
+
+// isNotFound: the DNS answered that there is no such record (not a failure).
+func isNotFound(err error) bool {
+	var de *net.DNSError
+	return errors.As(err, &de) && de.IsNotFound
+}
+
 func lookupASN(ip net.IP) (*asnInfo, error) {
 	var query string
 	if ip.To4() != nil {
@@ -55,23 +64,26 @@ func lookupASN(ip net.IP) (*asnInfo, error) {
 		if rev == "" {
 			return nil, errors.New("bad IPv4")
 		}
-		query = rev + ".origin.asn.cymru.com"
+		query = rev + ".origin.asn.cymru.com."
 	} else {
 		rev := reverseV6(ip)
 		if rev == "" {
 			return nil, errors.New("bad IPv6")
 		}
-		query = rev + ".origin6.asn.cymru.com"
+		query = rev + ".origin6.asn.cymru.com."
 	}
 	res := net.Resolver{}
 	ctx, cancel := contextTimeout(asnResolveTimeout)
 	defer cancel()
 	txts, err := res.LookupTXT(ctx, query)
+	if isNotFound(err) {
+		return nil, errNoASN
+	}
 	if err != nil {
 		return nil, err
 	}
 	if len(txts) == 0 {
-		return nil, errors.New("no ASN record")
+		return nil, errNoASN
 	}
 	// "15169 | 8.8.8.0/24 | US | arin | 2023-12-28"
 	// If several ASNs map a prefix, pick the most specific prefix.
@@ -95,7 +107,7 @@ func lookupASN(ip net.IP) (*asnInfo, error) {
 		firstAS := strings.Fields(a.ASN)[0]
 		ctx2, cancel2 := contextTimeout(asnResolveTimeout)
 		defer cancel2()
-		if n, err := res.LookupTXT(ctx2, "AS"+firstAS+".asn.cymru.com"); err == nil && len(n) > 0 {
+		if n, err := res.LookupTXT(ctx2, "AS"+firstAS+".asn.cymru.com."); err == nil && len(n) > 0 {
 			np := strings.Split(n[0], "|")
 			if len(np) >= 5 {
 				a.Name = strings.TrimSpace(np[4])

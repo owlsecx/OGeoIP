@@ -36,16 +36,14 @@ func (d *decoder) decode(off uint) (interface{}, uint, error) {
 		return d.decodePointer(ctrl, off)
 	}
 	size := uint(ctrl & 0x1f)
-	switch {
-	case size == 29:
-		size = 29 + uint(d.buf[off])
-		off++
-	case size == 30:
-		size = 285 + uint(d.buf[off])<<8 | uint(d.buf[off+1])
-		off += 2
-	case size == 31:
-		size = 65821 + uint(d.buf[off])<<16 | uint(d.buf[off+1])<<8 | uint(d.buf[off+2])
-		off += 3
+	if size >= 29 { // the real size follows in 1-3 bytes
+		n := size - 28
+		v, err := d.bigEndian(off, n)
+		if err != nil {
+			return nil, off, err
+		}
+		size = [...]uint{29, 285, 65821}[n-1] + v
+		off += n
 	}
 	switch typ {
 	case 2: // UTF-8 string
@@ -89,27 +87,41 @@ func (d *decoder) decode(off uint) (interface{}, uint, error) {
 	}
 }
 
+// bigEndian reads an n-byte number, checking the end of the buffer.
+func (d *decoder) bigEndian(off, n uint) (uint, error) {
+	if off+n > uint(len(d.buf)) {
+		return 0, errors.New("database ends unexpectedly")
+	}
+	var v uint
+	for _, b := range d.buf[off : off+n] {
+		v = v<<8 | uint(b)
+	}
+	return v, nil
+}
+
 func (d *decoder) decodePointer(ctrl byte, off uint) (interface{}, uint, error) {
 	pSize := (ctrl >> 3) & 0x3
+	n := uint(pSize) + 1
+	v, err := d.bigEndian(off, n)
+	if err != nil {
+		return nil, off, err
+	}
+	off += n
 	var ptr uint
 	switch pSize {
 	case 0:
-		ptr = (uint(ctrl&0x7) << 8) | uint(d.buf[off])
-		off++
+		ptr = uint(ctrl&0x7)<<8 + v
 	case 1:
-		ptr = (uint(ctrl&0x7)<<16 | uint(d.buf[off])<<8 | uint(d.buf[off+1])) + 2048
-		off += 2
+		ptr = uint(ctrl&0x7)<<16 + v + 2048
 	case 2:
-		ptr = (uint(ctrl&0x7)<<24 | uint(d.buf[off])<<16 | uint(d.buf[off+1])<<8 | uint(d.buf[off+2])) + 526336
-		off += 3
+		ptr = uint(ctrl&0x7)<<24 + v + 526336
 	default: // 3
-		ptr = uint(d.buf[off])<<24 | uint(d.buf[off+1])<<16 | uint(d.buf[off+2])<<8 | uint(d.buf[off+3])
-		off += 4
+		ptr = v
 	}
 	target := d.ptrBase + ptr
 	sub := &decoder{buf: d.buf, ptrBase: d.ptrBase, depth: d.depth + 1}
-	v, _, err := sub.decode(target)
-	return v, off, err // main stream advances past the pointer only
+	val, _, err := sub.decode(target)
+	return val, off, err // main stream advances past the pointer only
 }
 
 func (d *decoder) readUint(off, size uint) (interface{}, uint, error) {
@@ -132,6 +144,9 @@ func (d *decoder) readInt(off, size uint) (interface{}, uint, error) {
 	var v int64
 	for _, b := range d.buf[off:end] {
 		v = v<<8 | int64(b)
+	}
+	if size == 4 {
+		v = int64(int32(v)) // only a full 4-byte value can be negative
 	}
 	return v, end, nil
 }

@@ -3,6 +3,7 @@ package main
 import (
 	"fmt"
 	"net"
+	"sort"
 	"strings"
 )
 
@@ -24,14 +25,19 @@ type GeoResult struct {
 	Subdivisions      []string `json:"subdivisions,omitempty"`
 	City              string   `json:"city,omitempty"`
 	Postal            string   `json:"postal,omitempty"`
-	Latitude          float64  `json:"latitude,omitempty"`
-	Longitude         float64  `json:"longitude,omitempty"`
+	Latitude          *float64 `json:"latitude,omitempty"`
+	Longitude         *float64 `json:"longitude,omitempty"`
 	AccuracyRadiusKm  uint64   `json:"accuracy_radius_km,omitempty"`
 	TimeZone          string   `json:"time_zone,omitempty"`
 	MetroCode         uint64   `json:"metro_code,omitempty"`
 	IsAnonProxy       bool     `json:"is_anonymous_proxy,omitempty"`
 	IsSatellite       bool     `json:"is_satellite_provider,omitempty"`
 	HasLatLon         bool     `json:"has_lat_lon"`
+	Scope             string   `json:"scope,omitempty"` // bulk output only
+	Error             string   `json:"error,omitempty"` // bulk output only
+	Hits              int      `json:"hits,omitempty"`  // log files only
+	ASN               *asnInfo `json:"asn,omitempty"`   // bulk output only
+	public            bool
 }
 
 func mapGet(m interface{}, keys ...string) interface{} {
@@ -51,16 +57,20 @@ func nameOf(node interface{}, langs []string) string {
 	if !ok {
 		return ""
 	}
-	for _, l := range langs {
-		if s, ok := names[l].(string); ok && s != "" {
-			return s
+	codes := make([]string, 0, len(names))
+	for c := range names {
+		codes = append(codes, c)
+	}
+	sort.Strings(codes) // same record, same answer
+	for _, l := range append(append([]string{}, langs...), "en") {
+		for _, c := range codes {
+			if s, ok := names[c].(string); ok && s != "" && strings.EqualFold(c, l) {
+				return s
+			}
 		}
 	}
-	if s, ok := names["en"].(string); ok {
-		return s
-	}
-	for _, v := range names {
-		if s, ok := v.(string); ok {
+	for _, c := range codes {
+		if s, ok := names[c].(string); ok && s != "" {
 			return s
 		}
 	}
@@ -122,13 +132,12 @@ func extractGeo(rec interface{}, prefix int, langPref []string) GeoResult {
 		g.Postal = str(p)
 	}
 	if loc := mapGet(rec, "location"); loc != nil {
-		g.Latitude = fl(mapGet(loc, "latitude"))
-		g.Longitude = fl(mapGet(loc, "longitude"))
 		g.AccuracyRadiusKm = asUint(mapGet(loc, "accuracy_radius"))
 		g.TimeZone = str(mapGet(loc, "time_zone"))
 		g.MetroCode = asUint(mapGet(loc, "metro_code"))
 		if mapGet(loc, "latitude") != nil && mapGet(loc, "longitude") != nil {
-			g.HasLatLon = true
+			lat, lon := fl(mapGet(loc, "latitude")), fl(mapGet(loc, "longitude"))
+			g.Latitude, g.Longitude, g.HasLatLon = &lat, &lon, true
 		}
 	}
 	if tr := mapGet(rec, "traits"); tr != nil {
@@ -179,12 +188,12 @@ func printGeo(g GeoResult, a *asnInfo) {
 	add("City", g.City)
 	add("Postal", g.Postal)
 	if g.HasLatLon {
-		add("Coordinates", fmt.Sprintf("%.4f, %.4f", g.Latitude, g.Longitude))
+		add("Coordinates", fmt.Sprintf("%.4f, %.4f", *g.Latitude, *g.Longitude))
 		if g.AccuracyRadiusKm > 0 {
 			add("Accuracy", fmt.Sprintf("~%d km radius", g.AccuracyRadiusKm))
 		}
 		add("Map", fmt.Sprintf("https://www.openstreetmap.org/?mlat=%.4f&mlon=%.4f#map=10/%.4f/%.4f",
-			g.Latitude, g.Longitude, g.Latitude, g.Longitude))
+			*g.Latitude, *g.Longitude, *g.Latitude, *g.Longitude))
 	}
 	add("Time zone", g.TimeZone)
 	if g.IsAnonProxy {
@@ -202,7 +211,11 @@ func printGeo(g GeoResult, a *asnInfo) {
 				add("ASN", "AS"+a.ASN)
 			}
 		}
-		add("BGP prefix", a.Prefix)
+		if a.offline {
+			add("Network", a.Prefix)
+		} else {
+			add("BGP prefix", a.Prefix)
+		}
 		add("Registry", strings.TrimSpace(a.Registry+" "+a.AllocAt))
 	}
 	if len(rows) == 0 {
@@ -222,7 +235,10 @@ func resolveToIP(input string) (net.IP, string, error) {
 		return ip, "", nil
 	}
 	ips, err := net.LookupIP(input)
-	if err != nil || len(ips) == 0 {
+	if err != nil {
+		return nil, "", fmt.Errorf("cannot resolve %q: %w", input, err)
+	}
+	if len(ips) == 0 {
 		return nil, "", fmt.Errorf("cannot resolve %q", input)
 	}
 	// prefer IPv4

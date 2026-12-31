@@ -4,16 +4,16 @@
 MMDB Reader · Scope · Reserved Ranges · rDNS · ASN / BGP</p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/Platform-Linux-0a0a0a?style=flat-square&labelColor=b30000" alt="Platform Linux"/>
-  <img src="https://img.shields.io/badge/Category-ORecon-0a0a0a?style=flat-square&labelColor=b30000" alt="Category ORecon"/>
-  <img src="https://img.shields.io/badge/License-GPL--3.0--only-0a0a0a?style=flat-square&labelColor=b30000" alt="License GPL-3.0-only"/>
-  <img src="https://img.shields.io/badge/Go-1.22%2B-0a0a0a?style=flat-square&labelColor=b30000" alt="Go 1.22+"/>
-  <img src="https://img.shields.io/badge/OwlSec-Toolkit-0a0a0a?style=flat-square&labelColor=b30000" alt="OwlSec Toolkit"/>
-  <img src="https://img.shields.io/badge/Version-1.0-0a0a0a?style=flat-square&labelColor=b30000" alt="Version 1.0"/>
+  <img src="https://img.shields.io/badge/Platform-Linux-0a0a0a?style=flat-square&labelColor=b30000"/>
+  <img src="https://img.shields.io/badge/Category-ORecon-0a0a0a?style=flat-square&labelColor=b30000"/>
+  <img src="https://img.shields.io/badge/License-GPL--3.0--only-0a0a0a?style=flat-square&labelColor=b30000"/>
+  <img src="https://img.shields.io/badge/Go-1.22%2B-0a0a0a?style=flat-square&labelColor=b30000"/>
+  <img src="https://img.shields.io/badge/OwlSec-Toolkit-0a0a0a?style=flat-square&labelColor=b30000"/>
+  <img src="https://img.shields.io/badge/Version-2.0.0-0a0a0a?style=flat-square&labelColor=b30000"/>
 </p>
 
 <p align="center">
-  <a href="https://github.com/owlsecx/OGeoIP/releases/tag/v1.0"><b>⬇️ Download v1.0</b></a> ·
+  <a href="https://github.com/owlsecx/OGeoIP/releases/tag/v2.0.0"><b>⬇️ Download v2.0.0</b></a> ·
   <a href="https://owlsec.org"><b>owlsec.org</b></a>
 </p>
 
@@ -33,9 +33,10 @@ OGeoIP is an offline IP-geolocation tool written in Go. It reads a MaxMind
 GeoLite2-City `.mmdb` database with its **own MMDB reader** — no API, no account, no
 rate limit — to resolve an IP (or hostname) to country, city, coordinates and more
 in the language you choose. It also classifies an address's scope (public, private,
-loopback, reserved and other special ranges) and, when you ask, resolves its ASN and
-BGP prefix via Team Cymru's DNS service. It handles single lookups, bulk lists and a
-JSON mode for pipelines, all from an interactive menu or the command line.
+loopback, reserved and other special ranges) and, when you ask, finds its ASN:
+offline from GeoLite2-ASN, or with the BGP prefix via Team Cymru's DNS service. It handles single lookups, bulk
+lists and whole log files — with statistics by country and network and HTML, CSV and
+JSON reports — from an interactive menu or the command line.
 
 ---
 
@@ -60,12 +61,17 @@ That is OGeoIP.
   preferred language (en, de, es, fr, ja, pt-BR, ru, zh-CN when present)
 - **Scope classification** — public, private, loopback, link-local, CGNAT, documentation
   and other reserved IPv4 / IPv6 ranges
-- **ASN / BGP** — optional ASN and BGP-prefix resolution via Team Cymru DNS
+- **ASN** — offline from the free GeoLite2-ASN database, or via Team Cymru DNS
 - **Hostname resolution** — geolocate a hostname by resolving it to an IP first
 - **Bulk mode** — many IPs at once, one table row each
+- **Log files** — reads web server, SSH, firewall or any other text log (also `.gz` and
+  stdin), counts every IPv4 / IPv6 address and leaves version numbers such as
+  `Chrome/120.0.0.0` out
+- **Statistics** by country and by network
+- **Reports** — self-contained HTML, CSV and JSON
 - **Flexible database discovery** — `--db`, `$OGEOIP_DB`, the working directory, next
   to the binary, and the usual system GeoIP paths
-- **JSON output** for pipelines, plus a coloured interactive report
+- **JSON and CSV output** for pipelines, plus a coloured interactive report
 - **Interactive menu** with an in-app help page, a demo and a self-test
 - Standard library only — no third-party modules, a single static binary
 
@@ -77,14 +83,16 @@ That is OGeoIP.
 - From source: Go 1.22 or newer (standard library only)
 - A MaxMind **GeoLite2-City.mmdb** database for geolocation (free from MaxMind);
   scope classification works without it
-- Network only for the optional `--asn` lookup (Team Cymru DNS)
+- Optional: **GeoLite2-ASN.mmdb** (also free) for offline ASN lookups
+- Network only for DNS: hostnames, reverse / forward DNS and the optional ASN lookup
+  (Team Cymru)
 
 ---
 
 ## 📥 Install / Download
 
 **Prebuilt Linux x86-64 binary** — download `OGeoIP` from the
-[v1.0 release](https://github.com/owlsecx/OGeoIP/releases/tag/v1.0):
+[v2.0.0 release](https://github.com/owlsecx/OGeoIP/releases/tag/v2.0.0):
 
 ```bash
 chmod +x OGeoIP
@@ -103,14 +111,16 @@ go install github.com/owlsecx/OGeoIP@latest
 ```
 
 Point OGeoIP at a database with `--db /path/to/GeoLite2-City.mmdb` or the
-`$OGEOIP_DB` environment variable.
+`$OGEOIP_DB` environment variable, and at the ASN database with `--asn-db` or
+`$OGEOIP_ASN_DB`. Files in `~/.local/share/GeoIP` or `/usr/share/GeoIP` are found
+automatically.
 
 ---
 
 ## 🚀 Usage
 
 Run `OGeoIP` with no arguments for the interactive menu, or drive it from the
-command line (geolocation is offline; `--asn` needs DNS):
+command line (geolocation is offline; `--asn` needs DNS only without GeoLite2-ASN):
 
 ```bash
 # geolocate an IP
@@ -128,10 +138,15 @@ OGeoIP --classify 100.64.0.1
 # bulk lookups as JSON
 OGeoIP --bulk "1.1.1.1,8.8.8.8 9.9.9.9" --json > geo.json
 
+# who is in a log file: countries, networks, busiest addresses
+OGeoIP --file /var/log/nginx/access.log --asn
+OGeoIP --file access.log --file access.log.2.gz -o visitors.html
+journalctl -u ssh | OGeoIP --file - --csv > ssh.csv
+
 # inspect the loaded database
 OGeoIP --dbinfo
 
-# see it work on synthetic data
+# short demo (needs a database; shows only scope classification without one)
 OGeoIP --demo
 ```
 
@@ -149,6 +164,10 @@ decoder.go     MMDB data-section decoder
 geo.go         geolocation result extraction and rendering
 scope.go       IP scope and reserved-range classification
 asn.go         ASN / BGP prefix resolution via Team Cymru DNS
+asndb.go       offline ASN lookups from GeoLite2-ASN
+logfile.go     finding and counting addresses in log files
+report.go      statistics, tables, CSV / JSON / HTML reports
+html.go        parts of the HTML page
 db.go          database discovery across search paths
 tui.go         interactive menu and screens
 help.go        in-app help pages
@@ -162,8 +181,9 @@ selftest.go    decoder self-tests and demo
 OGeoIP is fully open source: the complete code is in this repository, so you can
 read exactly what it does. **No telemetry, no analytics, no licence check-in.**
 Geolocation and scope classification run entirely offline from the local database;
-the only network use is the optional `--asn` lookup to Team Cymru's DNS, which you
-can see in the code. Verify it yourself — read `mmdb.go` and `decoder.go`.
+the only network use is DNS, and only when you ask for it: resolving a hostname, the
+reverse / forward DNS screens, and the ASN lookup without an offline
+ASN database, which sends the IP to Team Cymru's DNS service. Verify it yourself — read `mmdb.go` and `decoder.go`.
 
 Release signing, GPL compliance and vulnerability reporting:
 [**TRUST.md**](https://github.com/owlsecx/owl-os/blob/main/TRUST.md)

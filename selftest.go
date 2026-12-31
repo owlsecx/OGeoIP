@@ -43,6 +43,7 @@ func selftest() int {
 	// MMDB decoder unit tests (synthetic values)
 	check("decode uint32", decUint([]byte{0xc2, 0x01, 0x02}) == 0x0102, "")
 	check("decode string", decStr([]byte{0x43, 'a', 'b', 'c'}) == "abc", "")
+	check("decode 300-byte string", len(decStr(append([]byte{0x5e, 0, 15}, make([]byte, 300)...))) == 300, "")
 	check("decode true", decBool([]byte{0x01, 0x07}) == true, "")
 	check("decode map{k:v}", decMapKV() == "v1", "")
 	check("decode double 1.5", decDouble() == 1.5, "")
@@ -53,10 +54,9 @@ func selftest() int {
 			info("Using DB: " + path)
 			g, _ := geolocate(d, net.ParseIP("8.8.8.8"))
 			check("8.8.8.8 → US", g.CountryISO == "US", "got "+g.CountryISO)
-			// 9.9.9.9/32 has no country, only registered_country=US — exercises
-			// exact block resolution and the registered-country fallback.
+			// 9.9.9.9/32 may have no country, only registered_country=US.
 			g2, _ := geolocate(d, net.ParseIP("9.9.9.9"))
-			check("9.9.9.9 → registered US", g2.CountryISO == "" && g2.RegisteredISO == "US", "got iso="+g2.CountryISO+" reg="+g2.RegisteredISO)
+			check("9.9.9.9 → registered US", g2.RegisteredISO == "US", "got iso="+g2.CountryISO+" reg="+g2.RegisteredISO)
 			check("8.8.8.8 has coordinates", g.HasLatLon, "")
 			check("DB is GeoLite2/GeoIP2 City", strings.Contains(d.databaseType, "City"), d.databaseType)
 			check("DB ip_version=6", d.ipVersion == 6, strconv.Itoa(d.ipVersion))
@@ -142,8 +142,7 @@ func demoRun() int {
 	info("Database: " + path)
 	fmt.Println()
 	targets := []string{"8.8.8.8", "1.1.1.1", "9.9.9.9", "208.67.222.222"}
-	rows := bulkRows(d, targets)
-	table([]string{"IP", "CC", "City", "Region", "Scope"}, rows)
+	table(bulkTable(lookupAll(d, nil, asList(targets)), false))
 	fmt.Println()
 	okMsg("All lookups above were resolved offline from the local MMDB.")
 	return 0

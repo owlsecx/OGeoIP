@@ -3,9 +3,9 @@ package main
 import (
 	"bufio"
 	"fmt"
+	"io"
 	"os"
 	"strings"
-	"unicode/utf8"
 )
 
 // ---- OWL UI KIT (cyan "owl" house style) — stdlib only. Shared across the suite ----
@@ -27,6 +27,10 @@ const (
 
 var noColor = os.Getenv("NO_COLOR") != "" || !isatty()
 
+// msgW receives warnings and errors: stdout in the menu, stderr on the
+// command line, so that --json output stays clean.
+var msgW io.Writer = os.Stdout
+
 func isatty() bool { fi, _ := os.Stdout.Stat(); return (fi.Mode() & os.ModeCharDevice) != 0 }
 
 func col(s string, c ...string) string {
@@ -36,15 +40,19 @@ func col(s string, c ...string) string {
 	return strings.Join(c, "") + s + X
 }
 
-func clear() { fmt.Print("\033[H\033[2J") }
+func clear() {
+	if isatty() {
+		fmt.Print("\033[H\033[2J")
+	}
+}
 
 func rule() { fmt.Println(col(strings.Repeat("─", 66), CY)) }
 
 func okMsg(s string) { fmt.Println("  " + col("[✔] ", GRN+B) + col(s, W)) }
 
-func errMsg(s string) { fmt.Println("  " + col("[✘] ", R+B) + col(s, R)) }
+func errMsg(s string) { fmt.Fprintln(msgW, "  "+col("[✘] ", R+B)+col(s, R)) }
 
-func warnMsg(s string) { fmt.Println("  " + col("[!] ", OR+B) + col(s, YLW)) }
+func warnMsg(s string) { fmt.Fprintln(msgW, "  "+col("[!] ", OR+B)+col(s, YLW)) }
 
 func info(s string) { fmt.Println("  " + col("[*] ", CY) + col(s, DIM+W)) }
 
@@ -111,7 +119,22 @@ func stripANSI(s string) string {
 	return b.String()
 }
 
-func vlen(s string) int { return utf8.RuneCountInString(stripANSI(s)) }
+func vlen(s string) int {
+	n := 0
+	for _, r := range stripANSI(s) {
+		n++
+		if wideRune(r) {
+			n++
+		}
+	}
+	return n
+}
+
+// wideRune: Chinese, Japanese and Korean characters take two columns.
+func wideRune(r rune) bool {
+	return r >= 0x1100 && r <= 0x115f || r >= 0x2e80 && r <= 0x303e || r >= 0x3041 && r <= 0xa4cf ||
+		r >= 0xac00 && r <= 0xd7a3 || r >= 0xf900 && r <= 0xfaff || r >= 0xff00 && r <= 0xff60 || r >= 0xffe0 && r <= 0xffe6
+}
 
 func pad(s string, n int) string {
 	if l := vlen(s); l < n {

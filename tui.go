@@ -1,6 +1,7 @@
 package main
 
 import (
+	"errors"
 	"fmt"
 	"net"
 	"strconv"
@@ -34,10 +35,17 @@ func uiGeolocate() {
 		return
 	}
 	var a *asnInfo
-	if ai, err := lookupASN(ip); err == nil {
-		a = ai
-	} else {
-		info("ASN lookup unavailable: " + err.Error())
+	asn, err := openASN()
+	if err != nil {
+		warnMsg(err.Error())
+	}
+	if asn != nil {
+		a, err = offlineASN(asn, ip)
+	} else if strings.HasPrefix(strings.ToLower(prompt("also look up the ASN online? sends the IP to Team Cymru DNS [y/N]")), "y") {
+		a, err = lookupASN(ip)
+	}
+	if a == nil && err != nil {
+		warnMsg("ASN lookup: " + err.Error())
 	}
 	okMsg("Geolocation for " + ip.String())
 	fmt.Println()
@@ -79,7 +87,7 @@ func uiReverse() {
 	}
 	names, err := net.LookupAddr(ip.String())
 	fmt.Println()
-	if err != nil {
+	if err != nil && !isNotFound(err) {
 		errMsg("rDNS failed: " + err.Error())
 		return
 	}
@@ -130,6 +138,10 @@ func uiASN() {
 	}
 	info("Querying asn.cymru.com for " + ip.String() + " …")
 	a, err := lookupASN(ip)
+	if errors.Is(err, errNoASN) {
+		warnMsg(err.Error())
+		return
+	}
 	if err != nil {
 		errMsg("ASN lookup failed: " + err.Error())
 		return
@@ -168,50 +180,52 @@ func uiBulk() {
 		return
 	}
 	fmt.Println()
-	rows := bulkRows(db, targets)
-	table([]string{"IP", "CC", "City", "Region", "Scope"}, rows)
+	asn, err := openASN()
+	if err != nil {
+		warnMsg(err.Error())
+	}
+	table(bulkTable(lookupAll(db, asn, asList(targets)), asn != nil))
 }
 
 func splitList(s string) []string {
 	f := strings.FieldsFunc(s, func(r rune) bool {
-		return r == ',' || r == ' ' || r == '\t' || r == '\n' || r == ';'
+		return r == ',' || r == ' ' || r == '\t' || r == '\n' || r == '\r' || r == ';'
 	})
 	return f
 }
 
-func bulkRows(db *mmReader, targets []string) [][]string {
-	rows := [][]string{}
-	for _, t := range targets {
-		ip := net.ParseIP(t)
-		if ip == nil {
-			rows = append(rows, []string{t, col("INVALID", R), "", "", ""})
-			continue
-		}
-		sc := classifyScope(ip)
-		if !sc.Routable {
-			rows = append(rows, []string{t, "—", "", "", sc.Scope})
-			continue
-		}
-		g, err := geolocate(db, ip)
-		if err != nil {
-			rows = append(rows, []string{t, col("ERR", R), err.Error(), "", ""})
-			continue
-		}
-		cc := g.CountryISO
-		if cc == "" {
-			cc = g.RegisteredISO
-		}
-		region := ""
-		if len(g.Subdivisions) > 0 {
-			region = g.Subdivisions[0]
-		}
-		if !g.Found {
-			rows = append(rows, []string{t, "?", "(not in DB)", "", "global"})
-			continue
-		}
-		rows = append(rows, []string{t, cc, trunc(g.City, 20), trunc(region, 18), "global"})
+// bulkTable gives the headers and one row per address.
+func bulkTable(results []GeoResult, withASN bool) ([]string, [][]string) {
+	headers := []string{"IP", "CC", "City", "Region", "Scope"}
+	if withASN {
+		headers = append(headers, "Network")
 	}
-	return rows
+	rows := [][]string{}
+	for _, g := range results {
+		var row []string
+		code, _ := g.country()
+		switch {
+		case g.Scope == "":
+			row = []string{g.IP, col("INVALID", R), "", "", ""}
+		case !g.public:
+			row = []string{g.IP, "—", "", "", g.Scope}
+		case g.Error != "":
+			row = []string{g.IP, col("ERR", R), g.Error, "", ""}
+		case !g.Found:
+			row = []string{g.IP, "?", "(not in DB)", "", g.Scope}
+		default:
+			region := ""
+			if len(g.Subdivisions) > 0 {
+				region = g.Subdivisions[0]
+			}
+			row = []string{g.IP, code, trunc(g.City, 20), trunc(region, 18), g.Scope}
+		}
+		if withASN && g.ASN != nil {
+			row = append(row, trunc("AS"+g.ASN.ASN+" "+g.ASN.Name, 34))
+		}
+		rows = append(rows, row)
+	}
+	return headers, rows
 }
 
 func uiDBInfo() {
@@ -245,13 +259,14 @@ type action struct {
 }
 
 var tuiActions = []action{
-	{"Geolocate IP", "Offline MMDB lookup + ASN", uiGeolocate},
+	{"Geolocate IP", "Offline MMDB lookup, ASN on request", uiGeolocate},
 	{"Classify IP", "Scope / reserved-range analysis", uiClassify},
 	{"Reverse DNS", "PTR records for an IP", uiReverse},
 	{"Forward DNS", "A / AAAA records for a host", uiForward},
 	{"ASN lookup", "AS number + BGP prefix (Cymru)", uiASN},
 	{"Bulk geolocate", "Many IPs, offline, no limit", uiBulk},
 	{"Database info", "Metadata of the loaded MMDB", uiDBInfo},
+	{"Log file", "Who is in a log: countries, networks", uiLogFile},
 }
 
 func mainMenu() {

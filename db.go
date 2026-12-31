@@ -12,18 +12,12 @@ import (
 //  DB discovery
 // ============================================================
 
-func candidatePaths() []string {
+func candidatePaths(name string) []string {
 	var c []string
-	if p := os.Getenv("OGEOIP_DB"); p != "" {
-		c = append(c, p)
-	}
-	if p := os.Getenv("GEOIP_DB"); p != "" {
-		c = append(c, p)
-	}
 	wd, _ := os.Getwd()
-	c = append(c, filepath.Join(wd, "GeoLite2-City.mmdb"))
+	c = append(c, filepath.Join(wd, name))
 	if exe, err := os.Executable(); err == nil {
-		c = append(c, filepath.Join(filepath.Dir(exe), "GeoLite2-City.mmdb"))
+		c = append(c, filepath.Join(filepath.Dir(exe), name))
 	}
 	home := ""
 	if u, err := user.Current(); err == nil {
@@ -31,15 +25,14 @@ func candidatePaths() []string {
 	}
 	if home != "" {
 		c = append(c,
-			filepath.Join(home, ".local/share/GeoIP/GeoLite2-City.mmdb"),
-			filepath.Join(home, "Desktop/hik/geoip/GeoLite2-City.mmdb"),
+			filepath.Join(home, ".local/share/GeoIP", name),
 		)
 	}
 	c = append(c,
-		"/usr/share/GeoIP/GeoLite2-City.mmdb",
-		"/var/lib/GeoIP/GeoLite2-City.mmdb",
-		"/usr/local/share/GeoIP/GeoLite2-City.mmdb",
-		"/opt/GeoIP/GeoLite2-City.mmdb",
+		"/usr/share/GeoIP/"+name,
+		"/var/lib/GeoIP/"+name,
+		"/usr/local/share/GeoIP/"+name,
+		"/opt/GeoIP/"+name,
 	)
 	return c
 }
@@ -51,7 +44,16 @@ func findDB(explicit string) (string, error) {
 		}
 		return explicit, nil
 	}
-	for _, p := range candidatePaths() {
+	// a path the user has set must work, not be replaced silently by another one
+	for _, name := range []string{"OGEOIP_DB", "GEOIP_DB"} {
+		if p := os.Getenv(name); p != "" {
+			if _, err := os.Stat(p); err != nil {
+				return "", fmt.Errorf("$%s: %w", name, err)
+			}
+			return p, nil
+		}
+	}
+	for _, p := range candidatePaths("GeoLite2-City.mmdb") {
 		if fi, err := os.Stat(p); err == nil && !fi.IsDir() {
 			return p, nil
 		}
